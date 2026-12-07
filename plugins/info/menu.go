@@ -93,23 +93,23 @@ func menuHandler(c *plugin.Ctx) error {
 		name = "kak"
 	}
 
-	filter := ""
+	filter, showAll := "", false
 	if len(c.Args) > 0 {
 		filter = strings.ToLower(c.Args[0])
 		if filter == "all" || filter == "semua" {
-			filter = ""
+			filter, showAll = "", true
 		}
 	}
 
 	head := menuHead(c, cfg, now, name)
-	body, err := menuBody(c, cfg, filter, false)
+	body, err := menuBody(c, cfg, filter, showAll, false)
 	if err != nil {
 		return err
 	}
 	// kalau daftar kepanjangan, ulang versi padat (nama command doang) biar
 	// tetap satu bubble. Detail per kategori tetap ada di `.menu <kategori>`.
 	if len([]rune(head+"\n"+body)) > captionSafe {
-		if compact, cerr := menuBody(c, cfg, filter, true); cerr == nil {
+		if compact, cerr := menuBody(c, cfg, filter, showAll, true); cerr == nil {
 			body = compact
 		}
 	}
@@ -173,7 +173,7 @@ func greeting(h int) (string, string) {
 	return "Selamat malam", "🌙"
 }
 
-func menuBody(c *plugin.Ctx, cfg *config.Config, filter string, compact bool) (string, error) {
+func menuBody(c *plugin.Ctx, cfg *config.Config, filter string, showAll, compact bool) (string, error) {
 	all := plugin.All()
 
 	byCat := map[string][]*plugin.Plugin{}
@@ -201,6 +201,20 @@ func menuBody(c *plugin.Ctx, cfg *config.Config, filter string, compact bool) (s
 		}
 		return cats[i] < cats[j]
 	})
+
+	// index utama: satu baris per kategori, jumlahnya dari registry. Nambah
+	// plugin = barisnya muncul sendiri, nggak ada yang diedit manual.
+	if filter == "" && !showAll {
+		lines := []string{boxTop()}
+		for _, cat := range cats {
+			lines = append(lines, boxLine(fmt.Sprintf("› %smenu %s [%d]", c.Prefix, cat, len(byCat[cat]))))
+		}
+		lines = append(lines,
+			boxLine(fmt.Sprintf("› %smenu all", c.Prefix)),
+			boxBottom(),
+		)
+		return strings.Join(lines, "\n"), nil
+	}
 
 	lines := []string{boxTop()}
 	if filter != "" {

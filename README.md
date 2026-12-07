@@ -173,14 +173,25 @@ Semuanya ditulis atomik (tmp + rename), aman dari crash di tengah tulis.
 
 `.menu` = satu bubble: foto + caption berisi kartu identitas, stats bot
 (RAM, response, hit, fitur, uptime, server), stats user (limit, reset, nomor),
-lalu daftar command satu per baris per kategori.
+lalu index kategori:
+
+```
+› .menu download [4]
+› .menu media [1]
+› .menu info [4]
+› .menu owner [28]
+› .menu all
+```
+
+Baris index dibangun dari registry: kategori baru muncul sendiri beserta
+jumlahnya. `.menu <kategori>` buka detail kategori itu, `.menu all` semua.
 
 Caption WhatsApp mentok ~1024 rune, jadi ada dua tingkat:
 
 - **detail** — `· .facebook (fb, fbdl) — unduh facebook`, dipakai kalau total
   masih di bawah plafon (misal `.menu download`).
 - **padat** — `· facebook`, satu command satu baris tanpa alias/deskripsi,
-  dipakai otomatis waktu daftar penuh nggak muat.
+  dipakai otomatis waktu daftar penuh nggak muat (`.menu all`, `.menu owner`).
 
 Kalau dua-duanya masih kelebihan, jatuh ke foto + kartu sapaan, daftar command
 dikirim sebagai pesan teks terpisah. Nggak pernah dipotong server.
