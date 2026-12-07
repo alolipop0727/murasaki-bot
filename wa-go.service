@@ -1,0 +1,17 @@
+[Unit]
+Description=wa-go — WhatsApp bot (whatsmeow, plugin-based)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/wa-go
+ExecStart=/root/wa-go/wa-go -config /root/wa-go/config.json
+Restart=always
+RestartSec=5
+LimitNOFILE=65535
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,476 @@
+package wa
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCommon"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+	"google.golang.org/protobuf/proto"
+
+	"wa-go/internal/plugin"
+)
+
+// Bot nyambungin registry plugin ke WhatsApp beneran. Dia implement
+// plugin.Sender, jadi plugin nggak pegang object whatsmeow langsung.
+type Bot struct {
+	Client    *whatsmeow.Client
+	MaxBytes  int64
+	UserAgent string
+	http      *http.Client
+}
+
+func NewBot(client *whatsmeow.Client, maxDownloadMB int) *Bot {
+	if maxDownloadMB <= 0 {
+		maxDownloadMB = 96
+	}
+	return &Bot{
+		Client:    client,
+		MaxBytes:  int64(maxDownloadMB) * 1024 * 1024,
+		UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+		http:      &http.Client{Timeout: 3 * time.Minute},
+	}
+}
+
+func (b *Bot) send(to string, msg *waE2E.Message) error {
+	jid, err := types.ParseJID(to)
+	if err != nil {
+		return fmt.Errorf("jid %q: %w", to, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	_, err = b.Client.SendMessage(ctx, jid, msg)
+	return err
+}
+
+func (b *Bot) SendText(chat, text string) error {
+	return b.send(chat, &waE2E.Message{Conversation: proto.String(text)})
+}
+
+func (b *Bot) upload(ctx context.Context, data []byte, kind whatsmeow.MediaType) (whatsmeow.UploadResponse, error) {
+	resp, err := b.Client.Upload(ctx, data, kind)
+	if err != nil {
+		return resp, fmt.Errorf("upload: %w", err)
+	}
+	return resp, nil
+}
+
+func imageProto(up whatsmeow.UploadResponse, mime, caption string, thumb []byte, w, h uint32) *waE2E.ImageMessage {
+	msg := &waE2E.ImageMessage{
+		URL:           proto.String(up.URL),
+		DirectPath:    proto.String(up.DirectPath),
+		Mimetype:      proto.String(mime),
+		Caption:       proto.String(caption),
+		FileSHA256:    up.FileSHA256,
+		FileEncSHA256: up.FileEncSHA256,
+		FileLength:    proto.Uint64(up.FileLength),
+		MediaKey:      up.MediaKey,
+	}
+	if len(thumb) > 0 {
+		msg.JPEGThumbnail = thumb
+	}
+	if w > 0 && h > 0 {
+		msg.Width = proto.Uint32(w)
+		msg.Height = proto.Uint32(h)
+	}
+	return msg
+}
+
+func videoProto(up whatsmeow.UploadResponse, mime, caption string, thumb []byte, w, h, seconds uint32) *waE2E.VideoMessage {
+	msg := &waE2E.VideoMessage{
+		URL:           proto.String(up.URL),
+		DirectPath:    proto.String(up.DirectPath),
+		Mimetype:      proto.String(mime),
+		Caption:       proto.String(caption),
+		FileSHA256:    up.FileSHA256,
+		FileEncSHA256: up.FileEncSHA256,
+		FileLength:    proto.Uint64(up.FileLength),
+		MediaKey:      up.MediaKey,
+	}
+	if len(thumb) > 0 {
+		msg.JPEGThumbnail = thumb
+	}
+	if w > 0 && h > 0 {
+		msg.Width = proto.Uint32(w)
+		msg.Height = proto.Uint32(h)
+	}
+	if seconds > 0 {
+		msg.Seconds = proto.Uint32(seconds)
+	}
+	return msg
+}
+
+func (b *Bot) SendImage(chat string, data []byte, mime, caption string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	up, err := b.upload(ctx, data, whatsmeow.MediaImage)
+	if err != nil {
+		return err
+	}
+	if mime == "" {
+		mime = http.DetectContentType(data)
+	}
+	thumb, w, h := thumbImage(data)
+	return b.send(chat, &waE2E.Message{ImageMessage: imageProto(up, mime, caption, thumb, w, h)})
+}
+
+func (b *Bot) SendVideo(chat string, data []byte, mime, caption string, seconds uint32) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	up, err := b.upload(ctx, data, whatsmeow.MediaVideo)
+	if err != nil {
+		return err
+	}
+	if mime == "" {
+		mime = "video/mp4"
+	}
+	thumb, dur, w, h := videoMeta(data)
+	if seconds == 0 {
+		seconds = dur
+	}
+	return b.send(chat, &waE2E.Message{VideoMessage: videoProto(up, mime, caption, thumb, w, h, seconds)})
+}
+
+func (b *Bot) SendAudio(chat string, data []byte, mime string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	up, err := b.upload(ctx, data, whatsmeow.MediaAudio)
+	if err != nil {
+		return err
+	}
+	if mime == "" {
+		mime = "audio/mpeg"
+	}
+	return b.send(chat, &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+		URL:           proto.String(up.URL),
+		DirectPath:    proto.String(up.DirectPath),
+		Mimetype:      proto.String(mime),
+		FileSHA256:    up.FileSHA256,
+		FileEncSHA256: up.FileEncSHA256,
+		FileLength:    proto.Uint64(up.FileLength),
+		MediaKey:      up.MediaKey,
+		PTT:           proto.Bool(false),
+	}})
+}
+
+func (b *Bot) SendDocument(chat, filename, mime, caption string, data []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	up, err := b.upload(ctx, data, whatsmeow.MediaDocument)
+	if err != nil {
+		return err
+	}
+	if mime == "" {
+		mime = "application/octet-stream"
+	}
+	if filename == "" {
+		filename = "file"
+	}
+	return b.send(chat, &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+		URL:           proto.String(up.URL),
+		DirectPath:    proto.String(up.DirectPath),
+		Mimetype:      proto.String(mime),
+		Title:         proto.String(filename),
+		FileName:      proto.String(filename),
+		Caption:       proto.String(caption),
+		FileSHA256:    up.FileSHA256,
+		FileEncSHA256: up.FileEncSHA256,
+		FileLength:    proto.Uint64(up.FileLength),
+		MediaKey:      up.MediaKey,
+	}})
+}
+
+// SendAlbum — banyak gambar/video jadi SATU album, bukan N pesan lepas.
+//
+// Protokolnya (lihat proto waE2E): kirim dulu `AlbumMessage` yang cuma
+// mendeklarasikan jumlah item, terus tiap media dikirim terpisah dengan
+// MessageContextInfo.MessageAssociation = MEDIA_ALBUM dan ParentMessageKey
+// yang nunjuk ke ID pesan album tadi. Client WhatsApp yang ngegabung.
+//
+// Semua media di-upload dulu sebelum album dibuka: kalau ada yang gagal,
+// albumnya nggak jadi kebentuk setengah-setengah.
+func (b *Bot) SendAlbum(chat string, items []plugin.AlbumItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+	if len(items) == 1 {
+		it := items[0]
+		if it.Kind == "video" {
+			return b.SendVideo(chat, it.Data, it.Mime, it.Caption, 0)
+		}
+		return b.SendImage(chat, it.Data, it.Mime, it.Caption)
+	}
+
+	jid, err := types.ParseJID(chat)
+	if err != nil {
+		return fmt.Errorf("jid %q: %w", chat, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	type child struct {
+		item plugin.AlbumItem
+		up   whatsmeow.UploadResponse
+		kind whatsmeow.MediaType
+	}
+	children := make([]child, 0, len(items))
+	var images, videos uint32
+	for _, it := range items {
+		kind := whatsmeow.MediaImage
+		if it.Kind == "video" {
+			kind = whatsmeow.MediaVideo
+			videos++
+		} else {
+			images++
+		}
+		up, err := b.upload(ctx, it.Data, kind)
+		if err != nil {
+			return fmt.Errorf("upload item album: %w", err)
+		}
+		children = append(children, child{item: it, up: up, kind: kind})
+	}
+
+	parent, err := b.Client.SendMessage(ctx, jid, &waE2E.Message{
+		AlbumMessage: &waE2E.AlbumMessage{
+			ExpectedImageCount: proto.Uint32(images),
+			ExpectedVideoCount: proto.Uint32(videos),
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("album parent: %w", err)
+	}
+
+	parentKey := &waCommon.MessageKey{
+		RemoteJID: proto.String(chat),
+		FromMe:    proto.Bool(true),
+		ID:        proto.String(string(parent.ID)),
+	}
+	if jid.Server == types.GroupServer && b.Client.Store.ID != nil {
+		parentKey.Participant = proto.String(b.Client.Store.ID.ToNonAD().String())
+	}
+
+	var firstErr error
+	for i, c := range children {
+		assoc := &waE2E.MessageContextInfo{
+			MessageAssociation: &waE2E.MessageAssociation{
+				AssociationType:  waE2E.MessageAssociation_MEDIA_ALBUM.Enum(),
+				ParentMessageKey: parentKey,
+				MessageIndex:     proto.Int32(int32(i)),
+			},
+		}
+		mime := c.item.Mime
+		var msg *waE2E.Message
+		if c.kind == whatsmeow.MediaVideo {
+			if mime == "" {
+				mime = "video/mp4"
+			}
+			thumb, dur, w, h := videoMeta(c.item.Data)
+			msg = &waE2E.Message{
+				MessageContextInfo: assoc,
+				VideoMessage:       videoProto(c.up, mime, c.item.Caption, thumb, w, h, dur),
+			}
+		} else {
+			if mime == "" {
+				mime = http.DetectContentType(c.item.Data)
+			}
+			thumb, w, h := thumbImage(c.item.Data)
+			msg = &waE2E.Message{
+				MessageContextInfo: assoc,
+				ImageMessage:       imageProto(c.up, mime, c.item.Caption, thumb, w, h),
+			}
+		}
+		if _, err := b.Client.SendMessage(ctx, jid, msg); err != nil && firstErr == nil {
+			firstErr = fmt.Errorf("album item %d/%d: %w", i+1, len(children), err)
+		}
+	}
+	return firstErr
+}
+
+// SendViewOnce — media sekali lihat. Protokolnya: media dibungkus
+// ViewOnceMessageV2 (FutureProofMessage) DAN flag viewOnce di dalam media-nya.
+// Client yang lebih lama masih baca field 37 (viewOnceMessage), makanya yang
+// dikirim V2 — WhatsApp modern nolak bentuk lama.
+func (b *Bot) SendViewOnce(chat string, data []byte, mime, caption string, video bool) error {
+	if len(data) == 0 {
+		return errors.New("data kosong")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	kind := whatsmeow.MediaImage
+	if video {
+		kind = whatsmeow.MediaVideo
+	}
+	up, err := b.upload(ctx, data, kind)
+	if err != nil {
+		return err
+	}
+
+	inner := &waE2E.Message{}
+	if video {
+		if mime == "" {
+			mime = "video/mp4"
+		}
+		thumb, dur, w, h := videoMeta(data)
+		inner.VideoMessage = videoProto(up, mime, caption, thumb, w, h, dur)
+		inner.VideoMessage.ViewOnce = proto.Bool(true)
+	} else {
+		if mime == "" {
+			mime = http.DetectContentType(data)
+		}
+		thumb, w, h := thumbImage(data)
+		inner.ImageMessage = imageProto(up, mime, caption, thumb, w, h)
+		inner.ImageMessage.ViewOnce = proto.Bool(true)
+	}
+	return b.send(chat, &waE2E.Message{
+		ViewOnceMessageV2: &waE2E.FutureProofMessage{Message: inner},
+	})
+}
+
+// SendPoll — jajak pendapat. Satu-satunya UI "tombol" yang masih dirender
+// WhatsApp buat akun biasa: opsi bisa diketuk, hasilnya kelihatan semua.
+func (b *Bot) SendPoll(chat, question string, options []string) error {
+	if len(options) < 2 {
+		return errors.New("poll butuh minimal 2 opsi")
+	}
+	if len(options) > 12 {
+		options = options[:12]
+	}
+	msg := b.Client.BuildPollCreation(question, options, 1)
+	return b.send(chat, msg)
+}
+
+// Fetch — unduh media eksternal (hasil scraper) dengan batas ukuran.
+func (b *Bot) Fetch(url string) ([]byte, error) {
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", b.UserAgent)
+	req.Header.Set("Accept", "*/*")
+	resp, err := b.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 400 {
+		return nil, fmt.Errorf("http %d dari %s", resp.StatusCode, url)
+	}
+	limited := io.LimitReader(resp.Body, b.MaxBytes+1)
+	data, err := io.ReadAll(limited)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > b.MaxBytes {
+		return nil, errors.New("file kebesaran buat batas unduh")
+	}
+	return data, nil
+}
+
+// SelfJID — identitas bot sendiri dalam bentuk PN tanpa device suffix.
+func (b *Bot) SelfJID() string {
+	if b.Client.Store == nil || b.Client.Store.ID == nil {
+		return ""
+	}
+	return b.Client.Store.ID.ToNonAD().String()
+}
+
+// Block — blokir/buka blokir nomor. whatsmeow butuh dhash buat sinkron daftar
+// blok; string kosong = server yang hitung.
+func (b *Bot) Block(jid string, block bool) error {
+	target, err := types.ParseJID(jid)
+	if err != nil {
+		return fmt.Errorf("jid %q: %w", jid, err)
+	}
+	action := events.BlocklistChangeActionBlock
+	if !block {
+		action = events.BlocklistChangeActionUnblock
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := b.Client.UpdateBlocklist(ctx, target, action, ""); err != nil {
+		return err
+	}
+	return nil
+}
+
+// JoinGroup — terima undangan dari link atau kode. Kode diambil dari segmen
+// terakhir URL, jadi link penuh maupun kode mentah dua-duanya jalan.
+func (b *Bot) JoinGroup(link string) (string, error) {
+	code := strings.TrimSpace(link)
+	if i := strings.LastIndexAny(code, "/?"); i >= 0 {
+		code = code[i+1:]
+	}
+	if code == "" {
+		return "", errors.New("kode undangan kosong")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	jid, err := b.Client.JoinGroupWithLink(ctx, code)
+	if err != nil {
+		return "", err
+	}
+	return jid.String(), nil
+}
+
+// LeaveGroup — keluar dari grup, bikin grup kosong otomatis bubar.
+func (b *Bot) LeaveGroup(jid string) error {
+	target, err := types.ParseJID(jid)
+	if err != nil {
+		return fmt.Errorf("jid %q: %w", jid, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return b.Client.LeaveGroup(ctx, target)
+}
+
+// CreateGroup — bikin grup baru. Member = nomor telepon, dikonversi ke JID.
+func (b *Bot) CreateGroup(name string, members []string) (string, error) {
+	if strings.TrimSpace(name) == "" {
+		return "", errors.New("nama grup kosong")
+	}
+	parts := make([]types.JID, 0, len(members))
+	for _, m := range members {
+		parts = append(parts, types.NewJID(m, types.DefaultUserServer))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	info, err := b.Client.CreateGroup(ctx, whatsmeow.ReqCreateGroup{Name: name, Participants: parts})
+	if err != nil {
+		return "", err
+	}
+	return info.JID.String(), nil
+}
+
+// ProfilePicture — foto profil lawan bicara, diunduh langsung jadi byte.
+func (b *Bot) ProfilePicture(jid string) ([]byte, error) {
+	target, err := types.ParseJID(jid)
+	if err != nil {
+		return nil, fmt.Errorf("jid %q: %w", jid, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	info, err := b.Client.GetProfilePictureInfo(ctx, target, nil)
+	if err != nil {
+		return nil, err
+	}
+	if info == nil || info.URL == "" {
+		return nil, errors.New("nomor ini nggak punya foto profil")
+	}
+	return b.Fetch(info.URL)
+}
+
+// SetBio — ganti status/bio WhatsApp bot.
+func (b *Bot) SetBio(text string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return b.Client.SetStatusMessage(ctx, types.SetStatusInput{Text: proto.String(text)})
+}

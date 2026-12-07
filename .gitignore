@@ -1,0 +1,14 @@
+# binary
+/wa-go
+/wa-go.exe
+
+# runtime
+/session.db
+/session.db-*
+/config.json
+/limits.json
+/state.json
+
+# temp
+/tmp/
+*.log

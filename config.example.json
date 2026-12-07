@@ -1,0 +1,20 @@
+{
+  "bot_name": "Murasaki",
+  "bot_version": "0.0.1",
+  "owner_name": "Owner",
+  "menu_photo": "",
+  "menu_note": "",
+  "timezone": "Asia/Jakarta",
+  "user_limit": 25,
+  "limit_reset": "04:00",
+  "prefix": [".", "!", "/"],
+  "owners": ["628xxxxxxxxxx"],
+  "self_mode": false,
+  "anti_call": true,
+  "auto_read": true,
+  "send_typing": true,
+  "reply_on_error": true,
+  "session_db": "session.db",
+  "log_level": "INFO",
+  "max_download_mb": 96
+}
