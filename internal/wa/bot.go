@@ -529,3 +529,43 @@ func (b *Bot) IsGroupAdmin(groupJID string, users ...string) bool {
 	}
 	return false
 }
+
+// MarkRead — tandai satu pesan sudah dibaca (dipakai `.baca`). Sender cuma
+// punya digit, jadi JID dibentuk dari situ; chat grup tetap bisa karena
+// whatsmeow yang merutekan receipt-nya.
+func (b *Bot) MarkRead(chat, sender, id string, ts time.Time) error {
+	chatJID, err := types.ParseJID(chat)
+	if err != nil {
+		return fmt.Errorf("jid chat %q: %w", chat, err)
+	}
+	senderJID := chatJID
+	if sender != "" && sender != "0" {
+		senderJID = types.NewJID(digits(sender), types.DefaultUserServer)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return b.Client.MarkRead(ctx, []types.MessageID{types.MessageID(id)}, ts, chatJID, senderJID)
+}
+
+// GroupInviteLink — link undangan grup; whatsmeow minta bot jadi member (dan
+// admin buat reset link).
+func (b *Bot) GroupInviteLink(groupJID string) (string, error) {
+	g, err := types.ParseJID(groupJID)
+	if err != nil {
+		return "", fmt.Errorf("jid grup %q: %w", groupJID, err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return b.Client.GetGroupInviteLink(ctx, g, false)
+}
+
+// CreateChannel — bikin saluran/newsletter baru, balikin JID-nya.
+func (b *Bot) CreateChannel(name, desc string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	md, err := b.Client.CreateNewsletter(ctx, whatsmeow.CreateNewsletterParams{Name: name, Description: desc})
+	if err != nil {
+		return "", err
+	}
+	return md.ID.String(), nil
+}

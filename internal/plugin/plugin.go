@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Meta struct {
@@ -43,6 +44,8 @@ type Incoming struct {
 	IsFromMe bool
 	IsOwner  bool
 	IsAdmin  bool
+	// Timestamp waktu pesan dikirim server; dipakai buat mark-read manual.
+	Timestamp time.Time
 }
 
 // Sender — jalur balik ke WhatsApp. Diisi client asli waktu jalan, diisi
@@ -66,6 +69,9 @@ type Sender interface {
 	CreateGroup(name string, members []string) (string, error)
 	ProfilePicture(jid string) ([]byte, error)
 	SetBio(text string) error
+	MarkRead(chat, sender, id string, ts time.Time) error
+	GroupInviteLink(groupJID string) (string, error)
+	CreateChannel(name, desc string) (string, error)
 }
 
 type AlbumItem struct {

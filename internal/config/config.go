@@ -27,13 +27,14 @@ type Config struct {
 	LimitReset string `json:"limit_reset"`
 
 	// perilaku
-	SelfMode   bool   `json:"self_mode"`   // cuma owner yang bisa pakai command
-	ChatMode   string `json:"chat_mode"`   // all | group | private
-	AdminOnly  bool   `json:"admin_only"`  // di grup, cuma admin yang dilayani
-	AntiCall   bool   `json:"anti_call"`   // tolak panggilan masuk otomatis
-	AutoRead   bool   `json:"auto_read"`   // centang biru otomatis
-	SendTyping bool   `json:"send_typing"` // indikator "sedang menulis"
-	ReplyError bool   `json:"reply_on_error"`
+	SelfMode    bool   `json:"self_mode"`    // cuma owner yang bisa pakai command
+	ChatMode    string `json:"chat_mode"`    // all | group | private
+	AdminOnly   bool   `json:"admin_only"`   // di grup, cuma admin yang dilayani
+	LockedGroup string `json:"locked_group"` // kosong = semua chat; isi = cuma grup ini
+	AntiCall    bool   `json:"anti_call"`    // tolak panggilan masuk otomatis
+	AutoRead    bool   `json:"auto_read"`    // centang biru otomatis
+	SendTyping  bool   `json:"send_typing"`  // indikator "sedang menulis"
+	ReplyError  bool   `json:"reply_on_error"`
 
 	// jalur bot
 	Prefix        []string `json:"prefix"`

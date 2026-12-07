@@ -25,7 +25,7 @@ plugins/<kategori>/     satu file satu command, daftar di init()
 
 ## fitur
 
-- **37 command** di 4 kategori (download, media, info, owner), semua lewat registry.
+- **43 command** di 4 kategori (download, media, info, owner), semua lewat registry.
 - Menu otomatis: jumlah fitur, kategori, dan daftar command diambil dari plugin
   yang kedaftar. Nggak ada daftar manual yang bisa basi.
 - Kuota harian per pengirim, reset jam 04:00 WIB, disimpan ke `limits.json`
@@ -98,6 +98,7 @@ berikutnya — nggak perlu restart.
 | `self_mode` | `false` | `true` = cuma owner yang dilayani |
 | `chat_mode` | `all` | `all` / `group` / `private` — di mana bot aktif |
 | `admin_only` | `false` | di grup, cuma admin yang dilayani |
+| `locked_group` | `""` | kalau diisi, bot cuma aktif di grup itu |
 | `anti_call` | `true` | tolak panggilan masuk otomatis |
 | `auto_read` | `true` | centang biru otomatis |
 | `send_typing` | `true` | indikator "sedang menulis" |
@@ -158,6 +159,14 @@ Semuanya ditulis atomik (tmp + rename), aman dari crash di tengah tulis.
 | `.onlypc` | `onlyprivate`, `hanyapc` | bot cuma di chat pribadi |
 | `.allchat` | `chatall`, `semuachat` | bot di grup & pribadi |
 | `.onlyadmin` | `adminonly` | di grup cuma admin `on`/`off` |
+| `.onlythisgrup` | `lockgrup`, `lockgroup` | kunci bot ke grup ini (toggle), balas link undangan |
+| `.addowner` | `addown`, `setowner` | tambah owner |
+| `.delowner` | `dedown` | hapus owner (nggak bisa habis semua) |
+| `.ownerlist` | `listowner` | daftar owner |
+| `.baca` | `read`, `markread` | tandai pesan ini sudah dibaca |
+| `.ls` | `dir`, `listfile` | lihat isi folder + ukuran file |
+| `.setthumb` | `setmedia` | atur foto menu: url / `reset` |
+| `.buatsaluran` | `createsaluran`, `createnewsletter` | bikin saluran `nama\|deskripsi` |
 | `.prefix` | `setprefix` | `add` / `del` / `set` / `reset` |
 | `.autoread` | `autobaca` | centang biru `on`/`off` |
 | `.autotyping` | `autoketik` | indikator menulis `on`/`off` |
@@ -190,7 +199,7 @@ Caption WhatsApp mentok ~1024 rune, jadi ada dua tingkat:
 
 - **detail** — `· .facebook (fb, fbdl) — unduh facebook`, dipakai kalau total
   masih di bawah plafon (misal `.menu download`).
-- **padat** — `· facebook`, satu command satu baris tanpa alias/deskripsi,
+- **padat** — `facebook`, satu command satu baris tanpa alias/deskripsi,
   dipakai otomatis waktu daftar penuh nggak muat (`.menu all`, `.menu owner`).
 
 Kalau dua-duanya masih kelebihan, jatuh ke foto + kartu sapaan, daftar command

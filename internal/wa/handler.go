@@ -108,6 +108,12 @@ func (d *Dispatcher) HandleEvent(raw any) {
 
 	// mode chat: bot cuma aktif di grup / cuma di chat pribadi. owner tetap
 	// dilayani di mana pun.
+	// kunci grup: kalau diisi, bot cuma ngelayanin chat itu (owner tetap
+	// dilayani) sampai `.onlythisgrup` dibuka lagi.
+	if cfg.LockedGroup != "" && evt.Info.Chat.String() != cfg.LockedGroup && !owner {
+		return
+	}
+
 	switch cfg.ChatMode {
 	case "group":
 		if !evt.Info.IsGroup && !owner {
@@ -174,15 +180,16 @@ func (d *Dispatcher) HandleEvent(raw any) {
 	}
 
 	in := &plugin.Incoming{
-		Chat:     evt.Info.Chat.String(),
-		Sender:   sender,
-		PushName: evt.Info.PushName,
-		ID:       evt.Info.ID,
-		Text:     text,
-		IsGroup:  evt.Info.IsGroup,
-		IsFromMe: evt.Info.IsFromMe,
-		IsOwner:  owner,
-		IsAdmin:  isAdmin,
+		Chat:      evt.Info.Chat.String(),
+		Sender:    sender,
+		PushName:  evt.Info.PushName,
+		ID:        evt.Info.ID,
+		Text:      text,
+		IsGroup:   evt.Info.IsGroup,
+		IsFromMe:  evt.Info.IsFromMe,
+		IsOwner:   owner,
+		IsAdmin:   isAdmin,
+		Timestamp: evt.Info.Timestamp,
 	}
 
 	typing := cfg.SendTyping
@@ -200,9 +207,10 @@ func (d *Dispatcher) HandleEvent(raw any) {
 			In:      in,
 			Args:    args,
 			Text:    rest,
-			Command: p.Meta.Name,
-			Prefix:  prefix,
-			S:       d.Bot,
+			Command: cmd, // alias yang diketik, bukan nama utama
+
+			Prefix: prefix,
+			S:      d.Bot,
 		})
 		metrics.ObserveLatency(time.Since(started))
 		if err != nil && config.Get().ReplyError {

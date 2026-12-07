@@ -232,7 +232,8 @@ func menuBody(c *plugin.Ctx, cfg *config.Config, filter string, showAll, compact
 			// daftar nggak muat di caption; detailnya tetap ada di
 			// `.menu <kategori>`.
 			for _, p := range byCat[cat] {
-				lines = append(lines, boxLine("· "+p.Meta.Name))
+				// tanpa "· ": 43 command × 2 rune itu yang bikin lewat plafon
+				lines = append(lines, boxLine(p.Meta.Name))
 			}
 		} else {
 			for _, p := range byCat[cat] {

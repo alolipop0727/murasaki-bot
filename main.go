@@ -162,16 +162,18 @@ func runTest(input string, cfg *config.Config) {
 	err := p.Handler(&plugin.Ctx{
 		Ctx: context.Background(),
 		In: &plugin.Incoming{
-			Chat:     sender.chat,
-			Sender:   "0",
-			PushName: "test",
-			Text:     input,
-			IsOwner:  true,
-			IsFromMe: true,
+			Chat:      sender.chat,
+			Sender:    "0",
+			PushName:  "test",
+			Text:      input,
+			IsOwner:   true,
+			IsFromMe:  true,
+			ID:        "TESTMSGID",
+			Timestamp: time.Now(),
 		},
 		Args:    args,
 		Text:    rest,
-		Command: p.Meta.Name,
+		Command: cmd,
 		Prefix:  prefix,
 		S:       sender,
 	})
@@ -270,6 +272,21 @@ func (t *testSender) ProfilePicture(jid string) ([]byte, error) {
 func (t *testSender) SetBio(text string) error {
 	fmt.Printf("[bio] %s\n", text)
 	return nil
+}
+
+func (t *testSender) MarkRead(chat, sender, id string, ts time.Time) error {
+	fmt.Printf("[read] chat=%s sender=%s id=%s\n", chat, sender, id)
+	return nil
+}
+
+func (t *testSender) GroupInviteLink(groupJID string) (string, error) {
+	fmt.Printf("[invite] %s\n", groupJID)
+	return "https://chat.whatsapp.com/TESTINVITE", nil
+}
+
+func (t *testSender) CreateChannel(name, desc string) (string, error) {
+	fmt.Printf("[channel] %q desc=%q\n", name, desc)
+	return "120363000000000002@newsletter", nil
 }
 
 func (t *testSender) Fetch(rawurl string) ([]byte, error) {
