@@ -11,7 +11,7 @@ perlu nyentuh `menu.go`.
 main.go                 flag: -config -pair -qr -test -list
 internal/plugin/        kontrak plugin: Meta, Incoming, Ctx, Sender, registry
 internal/wa/bot.go      implement Sender (upload + proto media + aksi akun)
-internal/wa/handler.go  dispatcher: prefix, alias, ban, self-mode, chat-mode, admin-only, AFK, kuota, cooldown
+internal/wa/handler.go  dispatcher: prefix, alias, ban, self-mode, chat-mode, admin grup, AFK, kuota, cooldown
 internal/wa/login.go    sqlstore + pair/QR/Run + reject call
 internal/config/        config json, Get() / Update() live
 internal/limit/         kuota harian per nomor, reset 04:00 WIB
@@ -25,7 +25,7 @@ plugins/<kategori>/     satu file satu command, daftar di init()
 
 ## fitur
 
-- **43 command** di 4 kategori (download, media, info, owner), semua lewat registry.
+- **58 command** di 5 kategori (download, media, info, owner), semua lewat registry.
 - Menu otomatis: jumlah fitur, kategori, dan daftar command diambil dari plugin
   yang kedaftar. Nggak ada daftar manual yang bisa basi.
 - Kuota harian per pengirim, reset jam 04:00 WIB, disimpan ke `limits.json`
@@ -130,6 +130,25 @@ Semuanya ditulis atomik (tmp + rename), aman dari crash di tengah tulis.
 |---|---|---|
 | `.vo` | `viewonce`, `sekali` | kirim media sekali lihat |
 
+### group
+| command | alias | |
+|---|---|---|
+| `.kick` | `tendang` | keluarkan member |
+| `.add` | `tambah` | tambah member |
+| `.promote` | `jadiadmin` | jadikan admin |
+| `.demote` | `cabutadmin` | cabut admin |
+| `.mute` | `tutupgrup` | cuma admin yang bisa kirim |
+| `.unmute` | `bukagrup` | semua member bisa kirim |
+| `.open` | | buka grup |
+| `.close` | | tutup grup |
+| `.setnamegc` | `namagrup`, `setnamagrup` | ganti nama grup |
+| `.setdeskgc` | `deskgrup`, `setdeskgrup` | ganti deskripsi |
+| `.linkgc` | `linkgrup`, `invitelink` | link undangan grup |
+| `.groupinfo` | `infogrup`, `gcinfo` | jumlah member & admin |
+| `.listadmin` | `daftaradmin` | daftar admin |
+| `.tagall` | `mentionall` | tag semua member |
+| `.hidetag` | `ht`, `totag` | tag semua tanpa daftar |
+
 ### info
 | command | alias | |
 |---|---|---|
@@ -201,6 +220,8 @@ Caption WhatsApp mentok ~1024 rune, jadi ada dua tingkat:
   masih di bawah plafon (misal `.menu download`).
 - **padat** — `facebook`, satu command satu baris tanpa alias/deskripsi,
   dipakai otomatis waktu daftar penuh nggak muat (`.menu all`, `.menu owner`).
+  Mode ini juga membuang footer dan garis penutup antar kategori demi ruang,
+  jadi tetap satu bubble foto.
 
 Kalau dua-duanya masih kelebihan, jatuh ke foto + kartu sapaan, daftar command
 dikirim sebagai pesan teks terpisah. Nggak pernah dipotong server.
@@ -235,11 +256,17 @@ import _ "wa-go/plugins/info"
 
 Yang boleh disentuh plugin cuma `Ctx`:
 
-- `In` — `Chat`, `Sender`, `PushName`, `ID`, `Text`, `IsGroup`, `IsFromMe`, `IsOwner`
-- `Args`, `Text`, `Command`, `Prefix`
+- `In` — `Chat`, `Sender`, `PushName`, `ID`, `Text`, `IsGroup`, `IsFromMe`,
+  `IsOwner`, `IsAdmin`, `Timestamp`, `Mentions`, `Quoted`
+- `Args`, `Text`, `Command` (alias yang diketik), `Prefix`
 - `S` — `Sender`: kirim teks/gambar/video/audio/dokumen/album/view-once/poll,
   `Fetch`, `SelfJID`, `Block`, `JoinGroup`, `LeaveGroup`, `CreateGroup`,
-  `ProfilePicture`, `SetBio`
+  `ProfilePicture`, `SetBio`, `MarkRead`, `GroupInviteLink`, `CreateChannel`,
+  `GroupParticipants`, `GroupMembers`, `SetGroupName`, `SetGroupDescription`,
+  `SetGroupAnnounce`, `SetGroupLocked`, `SendMention`
+
+`Meta.AdminOnly` bikin command cuma jalan kalau pengirim admin grup (owner
+lolos). Gate-nya di dispatcher, bukan di handler.
 
 Nggak ada import whatsmeow di plugin. Kalau butuh aksi akun baru, tambah method
 ke interface `Sender` + implementasi di `internal/wa/bot.go` dan `testSender`

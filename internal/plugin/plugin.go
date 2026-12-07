@@ -27,6 +27,7 @@ type Meta struct {
 	Usage       string   `json:"usage,omitempty"`
 	Example     string   `json:"example,omitempty"`
 	OwnerOnly   bool     `json:"owner_only,omitempty"`
+	AdminOnly   bool     `json:"admin_only,omitempty"` // di grup: harus admin grup
 	GroupOnly   bool     `json:"group_only,omitempty"`
 	PrivateOnly bool     `json:"private_only,omitempty"`
 	Cooldown    int      `json:"cooldown,omitempty"` // detik
@@ -46,6 +47,17 @@ type Incoming struct {
 	IsAdmin  bool
 	// Timestamp waktu pesan dikirim server; dipakai buat mark-read manual.
 	Timestamp time.Time
+	// Mentions nomor yang di-tag di pesan, Quoted nomor pengirim pesan yang
+	// di-reply. Dua-duanya digit saja.
+	Mentions []string
+	Quoted   string
+}
+
+// GroupMember — satu peserta grup, sudah dinormalisasi.
+type GroupMember struct {
+	Number string
+	Admin  bool
+	Super  bool
 }
 
 // Sender — jalur balik ke WhatsApp. Diisi client asli waktu jalan, diisi
@@ -72,6 +84,15 @@ type Sender interface {
 	MarkRead(chat, sender, id string, ts time.Time) error
 	GroupInviteLink(groupJID string) (string, error)
 	CreateChannel(name, desc string) (string, error)
+
+	// aksi grup
+	GroupParticipants(groupJID, action string, users ...string) (ok, failed []string, err error)
+	GroupMembers(groupJID string) ([]GroupMember, error)
+	SetGroupName(groupJID, name string) error
+	SetGroupDescription(groupJID, desc string) error
+	SetGroupAnnounce(groupJID string, on bool) error
+	SetGroupLocked(groupJID string, on bool) error
+	SendMention(chat, text string, mentions []string) error
 }
 
 type AlbumItem struct {

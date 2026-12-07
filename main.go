@@ -19,6 +19,7 @@ import (
 	"wa-go/internal/wa"
 
 	_ "wa-go/plugins/download"
+	_ "wa-go/plugins/group"
 	_ "wa-go/plugins/info"
 	_ "wa-go/plugins/media"
 	_ "wa-go/plugins/owner"
@@ -287,6 +288,45 @@ func (t *testSender) GroupInviteLink(groupJID string) (string, error) {
 func (t *testSender) CreateChannel(name, desc string) (string, error) {
 	fmt.Printf("[channel] %q desc=%q\n", name, desc)
 	return "120363000000000002@newsletter", nil
+}
+
+func (t *testSender) GroupParticipants(groupJID, action string, users ...string) (ok, failed []string, err error) {
+	fmt.Printf("[%s] %s %v\n", action, groupJID, users)
+	return users, nil, nil
+}
+
+func (t *testSender) GroupMembers(groupJID string) ([]plugin.GroupMember, error) {
+	fmt.Printf("[members] %s\n", groupJID)
+	return []plugin.GroupMember{
+		{Number: "628111111111", Admin: true, Super: true},
+		{Number: "628222222222", Admin: true},
+		{Number: "628333333333"},
+	}, nil
+}
+
+func (t *testSender) SetGroupName(groupJID, name string) error {
+	fmt.Printf("[setname] %s %q\n", groupJID, name)
+	return nil
+}
+
+func (t *testSender) SetGroupDescription(groupJID, desc string) error {
+	fmt.Printf("[setdesc] %s %q\n", groupJID, desc)
+	return nil
+}
+
+func (t *testSender) SetGroupAnnounce(groupJID string, on bool) error {
+	fmt.Printf("[announce=%v] %s\n", on, groupJID)
+	return nil
+}
+
+func (t *testSender) SetGroupLocked(groupJID string, on bool) error {
+	fmt.Printf("[locked=%v] %s\n", on, groupJID)
+	return nil
+}
+
+func (t *testSender) SendMention(chat, text string, mentions []string) error {
+	fmt.Printf("[mention] %s %v\n%s\n", chat, mentions, text)
+	return nil
 }
 
 func (t *testSender) Fetch(rawurl string) ([]byte, error) {

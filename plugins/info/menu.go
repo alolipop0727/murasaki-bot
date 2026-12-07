@@ -56,14 +56,16 @@ func boxLine(s string) string {
 var catRank = map[string]int{
 	"download": 0,
 	"media":    1,
-	"info":     2,
-	"tools":    3,
-	"owner":    4,
+	"group":    2,
+	"info":     3,
+	"tools":    4,
+	"owner":    5,
 }
 
 var catIcon = map[string]string{
 	"download": "⤓",
 	"media":    "🎞",
+	"group":    "👥",
 	"info":     "❖",
 	"tools":    "🛠",
 	"owner":    "👑",
@@ -226,7 +228,13 @@ func menuBody(c *plugin.Ctx, cfg *config.Config, filter string, showAll, compact
 		if icon == "" {
 			icon = "✧"
 		}
-		lines = append(lines, boxLine(fmt.Sprintf("%s *%s* · %d", icon, strings.ToUpper(cat), len(byCat[cat]))))
+		if compact {
+			// mode padat: header kategori minimal, tanpa hitungan (angkanya
+			// udah ada di index) demi ruang caption.
+			lines = append(lines, boxLine(icon+" "+strings.ToUpper(cat)))
+		} else {
+			lines = append(lines, boxLine(fmt.Sprintf("%s *%s* · %d", icon, strings.ToUpper(cat), len(byCat[cat]))))
+		}
 		if compact {
 			// satu command satu baris, nama doang. Alias + deskripsi bikin
 			// daftar nggak muat di caption; detailnya tetap ada di
@@ -250,14 +258,22 @@ func menuBody(c *plugin.Ctx, cfg *config.Config, filter string, showAll, compact
 				lines = append(lines, boxLine(row))
 			}
 		}
-		lines = append(lines, boxClose())
+		if !compact {
+			lines = append(lines, boxClose())
+		}
 	}
 
-	lines = append(lines,
-		boxLine("🔒 owner · "+orKosong(cfg.OwnerName, "Owner")),
-		boxLine("› "+c.Prefix+"menu [kategori] / "+c.Prefix+"menu all"),
-		boxBottom(),
-	)
+	if compact {
+		// nggak ada footer: index di `.menu` yang jelasin navigasi, dan tiap
+		// rune di sini diperebutin sama daftar command.
+		lines = append(lines, boxBottom())
+	} else {
+		lines = append(lines,
+			boxLine("🔒 owner · "+orKosong(cfg.OwnerName, "Owner")),
+			boxLine("› "+c.Prefix+"menu [kategori] / "+c.Prefix+"menu all"),
+			boxBottom(),
+		)
+	}
 
 	return strings.Join(lines, "\n"), nil
 }

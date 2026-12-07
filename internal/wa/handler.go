@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 
@@ -74,6 +75,7 @@ func (d *Dispatcher) HandleEvent(raw any) {
 	if !ok {
 		return
 	}
+	mentions, quoted := quotedInfo(evt.Message)
 
 	p, found := plugin.Lookup(cmd)
 	if !found {
@@ -127,11 +129,15 @@ func (d *Dispatcher) HandleEvent(raw any) {
 		}
 	}
 
-	// admin-only: di grup, sender yang bukan admin didiemin total. Owner lolos
-	// tanpa ngecek, karena owner nggak selalu admin di grup orang.
+	// admin-only: mode global (config) atau command yang memang butuh admin
+	// grup. Owner lolos tanpa ngecek, karena owner nggak selalu admin di grup
+	// orang.
 	isAdmin := false
-	if evt.Info.IsGroup && cfg.AdminOnly && !owner {
+	if evt.Info.IsGroup && (cfg.AdminOnly || p.Meta.AdminOnly) && !owner {
 		if !d.Bot.IsGroupAdmin(evt.Info.Chat.String(), cands...) {
+			if p.Meta.AdminOnly {
+				_ = d.Bot.SendText(evt.Info.Chat.String(), "command ini cuma buat admin grup.")
+			}
 			return
 		}
 		isAdmin = true
@@ -190,6 +196,8 @@ func (d *Dispatcher) HandleEvent(raw any) {
 		IsOwner:   owner,
 		IsAdmin:   isAdmin,
 		Timestamp: evt.Info.Timestamp,
+		Mentions:  mentions,
+		Quoted:    quoted,
 	}
 
 	typing := cfg.SendTyping
@@ -313,6 +321,33 @@ func (d *Dispatcher) markRead(evt *events.Message) {
 		}
 		metrics.ReadSent()
 	}()
+}
+
+// quotedInfo — nomor yang di-mention dan pengirim pesan yang di-reply.
+// ContextInfo nempel di extended text atau caption media.
+func quotedInfo(m *waE2E.Message) (mentions []string, quoted string) {
+	if m == nil {
+		return nil, ""
+	}
+	ci := m.GetExtendedTextMessage().GetContextInfo()
+	if ci == nil {
+		ci = m.GetImageMessage().GetContextInfo()
+	}
+	if ci == nil {
+		ci = m.GetVideoMessage().GetContextInfo()
+	}
+	if ci == nil {
+		ci = m.GetDocumentMessage().GetContextInfo()
+	}
+	if ci == nil {
+		return nil, ""
+	}
+	for _, j := range ci.GetMentionedJID() {
+		if d := digits(j); d != "" {
+			mentions = append(mentions, d)
+		}
+	}
+	return mentions, digits(ci.GetParticipant())
 }
 
 func messageText(evt *events.Message) string {

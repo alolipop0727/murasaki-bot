@@ -569,3 +569,171 @@ func (b *Bot) CreateChannel(name, desc string) (string, error) {
 	}
 	return md.ID.String(), nil
 }
+
+// groupJID — parse JID grup sekali di satu tempat.
+func groupJID(raw string) (types.JID, error) {
+	j, err := types.ParseJID(raw)
+	if err != nil {
+		return types.EmptyJID, fmt.Errorf("jid grup %q: %w", raw, err)
+	}
+	if j.Server != types.GroupServer {
+		return types.EmptyJID, fmt.Errorf("%q bukan grup", raw)
+	}
+	return j, nil
+}
+
+// GroupMembers — peserta grup dalam bentuk yang aman buat plugin: nomor
+// digit, status admin. Nomor diambil dari PhoneNumber dulu, baru JID/LID,
+// karena grup baru sering menyimpan LID.
+func (b *Bot) GroupMembers(groupJIDStr string) ([]plugin.GroupMember, error) {
+	g, err := groupJID(groupJIDStr)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	info, err := b.Client.GetGroupInfo(ctx, g)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]plugin.GroupMember, 0, len(info.Participants))
+	for _, p := range info.Participants {
+		num := firstDigits(p.PhoneNumber.User, p.JID.User, p.LID.User)
+		out = append(out, plugin.GroupMember{Number: num, Admin: p.IsAdmin || p.IsSuperAdmin, Super: p.IsSuperAdmin})
+	}
+	return out, nil
+}
+
+// GroupParticipants — kick/add/promote/demote. Nomor target dipetakan dulu ke
+// JID peserta yang beneran ada di grup (bisa LID), biar remove/promote nggak
+// meleset di grup yang pakai LID.
+func (b *Bot) GroupParticipants(groupJIDStr, action string, users ...string) (ok, failed []string, err error) {
+	g, err := groupJID(groupJIDStr)
+	if err != nil {
+		return nil, nil, err
+	}
+	var change whatsmeow.ParticipantChange
+	switch action {
+	case "add":
+		change = whatsmeow.ParticipantChangeAdd
+	case "remove":
+		change = whatsmeow.ParticipantChangeRemove
+	case "promote":
+		change = whatsmeow.ParticipantChangePromote
+	case "demote":
+		change = whatsmeow.ParticipantChangeDemote
+	default:
+		return nil, nil, fmt.Errorf("aksi grup %q nggak dikenal", action)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	info, _ := b.Client.GetGroupInfo(ctx, g)
+	targets := make([]types.JID, 0, len(users))
+	label := map[string]string{} // jid string -> nomor asal
+	for _, u := range users {
+		u = digits(u)
+		if u == "" {
+			continue
+		}
+		var pick types.JID
+		if info != nil {
+			for _, p := range info.Participants {
+				if digits(p.PhoneNumber.User) == u || digits(p.JID.User) == u || digits(p.LID.User) == u {
+					pick = p.JID
+					break
+				}
+			}
+		}
+		if pick.IsEmpty() {
+			pick = types.NewJID(u, types.DefaultUserServer)
+		}
+		targets = append(targets, pick)
+		label[pick.String()] = u
+	}
+	if len(targets) == 0 {
+		return nil, nil, errors.New("nggak ada nomor target")
+	}
+	res, err := b.Client.UpdateGroupParticipants(ctx, g, targets, change)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, p := range res {
+		num := label[p.JID.String()]
+		if num == "" {
+			num = firstDigits(p.PhoneNumber.User, p.JID.User, p.LID.User)
+		}
+		if p.Error != 0 {
+			failed = append(failed, fmt.Sprintf("%s (%d)", num, p.Error))
+		} else {
+			ok = append(ok, num)
+		}
+	}
+	return ok, failed, nil
+}
+
+func (b *Bot) SetGroupName(groupJIDStr, name string) error {
+	g, err := groupJID(groupJIDStr)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return b.Client.SetGroupName(ctx, g, name)
+}
+
+func (b *Bot) SetGroupDescription(groupJIDStr, desc string) error {
+	g, err := groupJID(groupJIDStr)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	return b.Client.SetGroupDescription(ctx, g, desc)
+}
+
+func (b *Bot) SetGroupAnnounce(groupJIDStr string, on bool) error {
+	g, err := groupJID(groupJIDStr)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return b.Client.SetGroupAnnounce(ctx, g, on)
+}
+
+func (b *Bot) SetGroupLocked(groupJIDStr string, on bool) error {
+	g, err := groupJID(groupJIDStr)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	return b.Client.SetGroupLocked(ctx, g, on)
+}
+
+// SendMention — teks biasa + daftar mention (JID nomor). Dipakai tagall/hidetag.
+func (b *Bot) SendMention(chat, text string, mentions []string) error {
+	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text: proto.String(text),
+	}}
+	if len(mentions) > 0 {
+		jids := make([]string, 0, len(mentions))
+		for _, m := range mentions {
+			if d := digits(m); d != "" {
+				jids = append(jids, types.NewJID(d, types.DefaultUserServer).String())
+			}
+		}
+		msg.ExtendedTextMessage.ContextInfo = &waE2E.ContextInfo{MentionedJID: jids}
+	}
+	return b.send(chat, msg)
+}
+
+func firstDigits(vals ...string) string {
+	for _, v := range vals {
+		if d := digits(v); d != "" {
+			return d
+		}
+	}
+	return ""
+}
