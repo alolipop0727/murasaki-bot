@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -26,7 +27,20 @@ type Bot struct {
 	MaxBytes  int64
 	UserAgent string
 	http      *http.Client
+
+	// cache info grup buat cek admin; tanpa ini tiap pesan nembak server
+	gmu    sync.Mutex
+	gcache map[string]groupCacheEntry
 }
+
+type groupCacheEntry struct {
+	info *types.GroupInfo
+	at   time.Time
+}
+
+// groupCacheTTL — umur cache info grup. Admin jarang berubah, 1 menit cukup
+// segar buat gate per pesan.
+const groupCacheTTL = time.Minute
 
 func NewBot(client *whatsmeow.Client, maxDownloadMB int) *Bot {
 	if maxDownloadMB <= 0 {
@@ -37,6 +51,7 @@ func NewBot(client *whatsmeow.Client, maxDownloadMB int) *Bot {
 		MaxBytes:  int64(maxDownloadMB) * 1024 * 1024,
 		UserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
 		http:      &http.Client{Timeout: 3 * time.Minute},
+		gcache:    map[string]groupCacheEntry{},
 	}
 }
 
@@ -473,4 +488,44 @@ func (b *Bot) SetBio(text string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return b.Client.SetStatusMessage(ctx, types.SetStatusInput{Text: proto.String(text)})
+}
+
+// IsGroupAdmin — true kalau salah satu nomor kandidat sender adalah admin
+// grup. Info grup di-cache sebentar biar gate per pesan nggak jadi flood.
+func (b *Bot) IsGroupAdmin(groupJID string, users ...string) bool {
+	g, err := types.ParseJID(groupJID)
+	if err != nil {
+		return false
+	}
+	b.gmu.Lock()
+	e, ok := b.gcache[groupJID]
+	b.gmu.Unlock()
+	if !ok || time.Since(e.at) > groupCacheTTL {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		info, ierr := b.Client.GetGroupInfo(ctx, g)
+		cancel()
+		if ierr != nil {
+			fmt.Printf("[wa] info grup %s gagal: %v\n", groupJID, ierr)
+			return false
+		}
+		e = groupCacheEntry{info: info, at: time.Now()}
+		b.gmu.Lock()
+		b.gcache[groupJID] = e
+		b.gmu.Unlock()
+	}
+	want := map[string]bool{}
+	for _, u := range users {
+		if d := digits(u); d != "" {
+			want[d] = true
+		}
+	}
+	for _, p := range e.info.Participants {
+		if !p.IsAdmin && !p.IsSuperAdmin {
+			continue
+		}
+		if want[digits(p.JID.User)] || want[digits(p.PhoneNumber.User)] || want[digits(p.LID.User)] {
+			return true
+		}
+	}
+	return false
 }

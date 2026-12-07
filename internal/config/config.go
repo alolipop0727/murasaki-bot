@@ -27,11 +27,13 @@ type Config struct {
 	LimitReset string `json:"limit_reset"`
 
 	// perilaku
-	SelfMode   bool `json:"self_mode"`   // cuma owner yang bisa pakai command
-	AntiCall   bool `json:"anti_call"`   // tolak panggilan masuk otomatis
-	AutoRead   bool `json:"auto_read"`   // centang biru otomatis
-	SendTyping bool `json:"send_typing"` // indikator "sedang menulis"
-	ReplyError bool `json:"reply_on_error"`
+	SelfMode   bool   `json:"self_mode"`   // cuma owner yang bisa pakai command
+	ChatMode   string `json:"chat_mode"`   // all | group | private
+	AdminOnly  bool   `json:"admin_only"`  // di grup, cuma admin yang dilayani
+	AntiCall   bool   `json:"anti_call"`   // tolak panggilan masuk otomatis
+	AutoRead   bool   `json:"auto_read"`   // centang biru otomatis
+	SendTyping bool   `json:"send_typing"` // indikator "sedang menulis"
+	ReplyError bool   `json:"reply_on_error"`
 
 	// jalur bot
 	Prefix        []string `json:"prefix"`
@@ -57,6 +59,8 @@ func Default() *Config {
 		LogLevel:      "INFO",
 		MaxDownloadMB: 96,
 		SelfMode:      false,
+		ChatMode:      "all",
+		AdminOnly:     false,
 		AntiCall:      true,
 		AutoRead:      true,
 		SendTyping:    true,
@@ -100,6 +104,11 @@ func Load(path string) (*Config, error) {
 	}
 	if cfg.LimitReset == "" {
 		cfg.LimitReset = "04:00"
+	}
+	switch cfg.ChatMode {
+	case "all", "group", "private":
+	default:
+		cfg.ChatMode = "all"
 	}
 	setPath(path)
 	return cfg, nil

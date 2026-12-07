@@ -11,7 +11,7 @@ perlu nyentuh `menu.go`.
 main.go                 flag: -config -pair -qr -test -list
 internal/plugin/        kontrak plugin: Meta, Incoming, Ctx, Sender, registry
 internal/wa/bot.go      implement Sender (upload + proto media + aksi akun)
-internal/wa/handler.go  dispatcher: prefix, alias, ban, self-mode, AFK, kuota, cooldown
+internal/wa/handler.go  dispatcher: prefix, alias, ban, self-mode, chat-mode, admin-only, AFK, kuota, cooldown
 internal/wa/login.go    sqlstore + pair/QR/Run + reject call
 internal/config/        config json, Get() / Update() live
 internal/limit/         kuota harian per nomor, reset 04:00 WIB
@@ -25,7 +25,7 @@ plugins/<kategori>/     satu file satu command, daftar di init()
 
 ## fitur
 
-- **33 command** di 4 kategori (download, media, info, owner), semua lewat registry.
+- **37 command** di 4 kategori (download, media, info, owner), semua lewat registry.
 - Menu otomatis: jumlah fitur, kategori, dan daftar command diambil dari plugin
   yang kedaftar. Nggak ada daftar manual yang bisa basi.
 - Kuota harian per pengirim, reset jam 04:00 WIB, disimpan ke `limits.json`
@@ -96,6 +96,8 @@ berikutnya — nggak perlu restart.
 | `prefix` | `[".","!","/"]` | daftar prefix command |
 | `owners` | `[]` | nomor owner, `628xxx` |
 | `self_mode` | `false` | `true` = cuma owner yang dilayani |
+| `chat_mode` | `all` | `all` / `group` / `private` — di mana bot aktif |
+| `admin_only` | `false` | di grup, cuma admin yang dilayani |
 | `anti_call` | `true` | tolak panggilan masuk otomatis |
 | `auto_read` | `true` | centang biru otomatis |
 | `send_typing` | `true` | indikator "sedang menulis" |
@@ -152,6 +154,10 @@ Semuanya ditulis atomik (tmp + rename), aman dari crash di tengah tulis.
 | `.anticall` | `antitelpon`, `antitelp` | tolak panggilan masuk `on`/`off` |
 | `.botafk` | `afk`, `afkbot` | mode AFK, user lain cuma dapat alasan |
 | `.self` / `.public` | | cuma owner / semua user |
+| `.onlygc` | `onlygroup`, `hanyagrup` | bot cuma di grup |
+| `.onlypc` | `onlyprivate`, `hanyapc` | bot cuma di chat pribadi |
+| `.allchat` | `chatall`, `semuachat` | bot di grup & pribadi |
+| `.onlyadmin` | `adminonly` | di grup cuma admin `on`/`off` |
 | `.prefix` | `setprefix` | `add` / `del` / `set` / `reset` |
 | `.autoread` | `autobaca` | centang biru `on`/`off` |
 | `.autotyping` | `autoketik` | indikator menulis `on`/`off` |

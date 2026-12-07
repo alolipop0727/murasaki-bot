@@ -106,6 +106,31 @@ func (d *Dispatcher) HandleEvent(raw any) {
 		return
 	}
 
+	// mode chat: bot cuma aktif di grup / cuma di chat pribadi. owner tetap
+	// dilayani di mana pun.
+	switch cfg.ChatMode {
+	case "group":
+		if !evt.Info.IsGroup && !owner {
+			_ = d.Bot.SendText(evt.Info.Chat.String(), "bot cuma aktif di grup.")
+			return
+		}
+	case "private":
+		if evt.Info.IsGroup && !owner {
+			_ = d.Bot.SendText(evt.Info.Chat.String(), "bot cuma aktif di chat pribadi.")
+			return
+		}
+	}
+
+	// admin-only: di grup, sender yang bukan admin didiemin total. Owner lolos
+	// tanpa ngecek, karena owner nggak selalu admin di grup orang.
+	isAdmin := false
+	if evt.Info.IsGroup && cfg.AdminOnly && !owner {
+		if !d.Bot.IsGroupAdmin(evt.Info.Chat.String(), cands...) {
+			return
+		}
+		isAdmin = true
+	}
+
 	// mode AFK: user lain cuma dapat alasan AFK, owner tetap bisa command.
 	if afk, active := state.AFKActive(); active && !owner {
 		msg := "bot lagi afk"
@@ -157,6 +182,7 @@ func (d *Dispatcher) HandleEvent(raw any) {
 		IsGroup:  evt.Info.IsGroup,
 		IsFromMe: evt.Info.IsFromMe,
 		IsOwner:  owner,
+		IsAdmin:  isAdmin,
 	}
 
 	typing := cfg.SendTyping

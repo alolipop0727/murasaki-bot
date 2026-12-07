@@ -7,9 +7,17 @@
   "timezone": "Asia/Jakarta",
   "user_limit": 25,
   "limit_reset": "04:00",
-  "prefix": [".", "!", "/"],
-  "owners": ["628xxxxxxxxxx"],
+  "prefix": [
+    ".",
+    "!",
+    "/"
+  ],
+  "owners": [
+    "628xxxxxxxxxx"
+  ],
   "self_mode": false,
+  "chat_mode": "all",
+  "admin_only": false,
   "anti_call": true,
   "auto_read": true,
   "send_typing": true,
